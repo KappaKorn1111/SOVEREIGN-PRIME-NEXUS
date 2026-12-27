@@ -45,7 +45,7 @@ Define where trust begins and ends, what may cross each boundary, and which side
 - **Authoritative side for execution:** **Rust node agent** (Planned)  
 - **Normative rule:** **Python cannot bypass Rust enforcement.** Plane “allow” is a request, never a unilateral grant.  
 - **Must re-validate on Rust side (Planned):** Module signature, authorization/policy, isolation profile, identity of requester as applicable  
-- **Related threats:** TM-CP-001, TM-NA-002, TM-CP-004  
+- **Related threats:** TM-CP-001, TM-NA-002, TM-CP-004, TM-NA-005  
 
 ### TB-03 — Control plane → PostgreSQL
 
@@ -60,7 +60,7 @@ Define where trust begins and ends, what may cross each boundary, and which side
 - **Local same-host only (Planned):** Authenticated Unix-domain sockets  
 - **Forbidden:** Using UDS semantics or unauthenticated transports as a substitute for remote mutual auth  
 - **Fail closed** on authentication or integrity failure  
-- **Related threats:** TM-NW-001, TM-ID-001, TM-UR-003  
+- **Related threats:** TM-NW-001, TM-ID-001, TM-ID-004, TM-UR-003  
 
 ### TB-05 — Node agent → OCI runtime / workload start
 

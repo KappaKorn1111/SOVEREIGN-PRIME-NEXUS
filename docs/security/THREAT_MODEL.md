@@ -51,7 +51,7 @@ Major planned components (from product MVP boundary):
 3. **Derive abuse cases** (goal-oriented attacker stories) that cut across STRIDE categories.
 4. **Record each threat** with all twelve required fields.
 5. **Mark assumptions** explicitly where evidence is incomplete.
-6. **Rate risk** using Impact × Likelihood (see §1.4). Residual risk after planned controls is stated honestly.
+6. **Rate risk** using the bands in §1.4. Bands are set by consequence, so a low-likelihood threat can still be Critical; likelihood is recorded separately. Residual risk after planned controls is stated honestly.
 
 ### 1.4 Risk rating rubric
 
@@ -138,6 +138,7 @@ Normative detail: [TRUST_BOUNDARIES.md](./TRUST_BOUNDARIES.md). Summary:
 | TB-07 | Publisher → Module registry | Signature required; unsigned refused |
 | TB-08 | Admin UI / API clients → Control plane | Human/service identity; session integrity |
 | TB-09 | Build/CI → Release artifacts | Signed artifacts; locked dependencies (**Planned**) |
+| TB-10 | Audit export → External consumers | No secret values exported; not claimed tamper-proof |
 
 ---
 
@@ -152,7 +153,7 @@ Normative detail: [TRUST_BOUNDARIES.md](./TRUST_BOUNDARIES.md). Summary:
 | EP-05 | Module publish / registry ingest | TB-07 |
 | EP-06 | Node agent local OCI / runtime control surface | TB-05, TB-06 |
 | EP-07 | PostgreSQL client protocol (plane DB access) | TB-03 |
-| EP-08 | Audit export / SIEM sink interfaces | TB-01 (egress) |
+| EP-08 | Audit export / SIEM sink interfaces | TB-10 |
 | EP-09 | Recovery / re-enrollment workflows | TB-04, TB-08 |
 | EP-10 | Platform update / rollback package install | TB-09 |
 | EP-11 | Operator host shell (out of band) | Host trust (**Assumption**) |
@@ -164,13 +165,59 @@ Normative detail: [TRUST_BOUNDARIES.md](./TRUST_BOUNDARIES.md). Summary:
 | Abuse ID | Abuse case | Primary STRIDE | Related threats |
 |----------|------------|----------------|-----------------|
 | AC-01 | Attacker publishes unsigned or tampered module and causes execution | T, E | TM-MS-001, TM-MS-002, TM-NA-001 |
-| AC-02 | Compromised Python plane instructs node to run disallowed module | E, S | TM-CP-001, TM-NA-002, TM-IB-001 |
-| AC-03 | Workload escapes OCI isolation to host | E | TM-IB-002, TM-IB-003 |
+| AC-02 | Compromised Python plane instructs node to run disallowed module | E, S | TM-CP-001, TM-NA-002, TM-CP-004 |
+| AC-03 | Workload escapes OCI isolation to host | E | TM-IB-001, TM-IB-003, TM-NA-004 |
 | AC-04 | Attacker steals node or admin credentials and impersonates | S, I | TM-ID-001, TM-ID-002, TM-NW-001 |
 | AC-05 | Insider alters policy then deletes audit evidence | T, R | TM-IN-001, TM-LE-001 |
 | AC-06 | Flood plane or agents to prevent legitimate enforcement/ops | D | TM-DS-001, TM-DS-002 |
 | AC-07 | Rollback to vulnerable agent that skips verification | T, E | TM-UR-001, TM-UR-002 |
 | AC-08 | Backup corruption or deletion destroys recoverable state | T, D | TM-DL-001, TM-DL-002 |
+| AC-09 | Attacker exploits recovery to admit a rogue node or replay a run | S, E | TM-ID-004, TM-NA-005 |
+
+---
+
+### 6.1 STRIDE classification by threat
+
+Every threat in §7 is classified here. S = Spoofing, T = Tampering, R = Repudiation, I = Information disclosure, D = Denial of service, E = Elevation of privilege.
+
+| Threat ID | Component | STRIDE |
+|-----------|-----------|--------|
+| TM-CP-001 | Control plane | T, E |
+| TM-CP-002 | Control plane; admin UI | S, E |
+| TM-CP-003 | Control plane | T, I, R |
+| TM-CP-004 | Control plane; policy enforcement | T, E |
+| TM-NA-001 | Node agent; signature verification | T, E |
+| TM-NA-002 | Node agent; policy enforcement | S, E |
+| TM-NA-003 | Node agent | E |
+| TM-NA-004 | Isolation supervisor | E |
+| TM-NA-005 | Recovery workflows; node agent | T, E |
+| TM-MS-001 | Module registry; signature verification | T, E |
+| TM-MS-002 | Module registry; signature verification | T, S |
+| TM-MS-003 | Module signing | S, E |
+| TM-MS-004 | Modules | T |
+| TM-ID-001 | Node agent; plane↔node channel | S, I |
+| TM-ID-002 | Admin UI | S, E |
+| TM-ID-003 | Control plane | E |
+| TM-ID-004 | Recovery workflows; plane↔node channel | S, E |
+| TM-NW-001 | Plane↔node channel | S, T, I |
+| TM-NW-002 | Control plane; admin UI | I |
+| TM-NW-003 | Workload isolation | I |
+| TM-IB-001 | OCI runtime | E |
+| TM-IB-002 | OCI runtime | I, T |
+| TM-IB-003 | Isolation supervisor | S, E |
+| TM-IN-001 | Policy | T, E |
+| TM-IN-002 | Node agent; policy enforcement | T, R |
+| TM-DS-001 | Control plane | D |
+| TM-DS-002 | Node agent | D |
+| TM-DS-003 | Signature verification | D |
+| TM-DL-001 | PostgreSQL | D, T |
+| TM-DL-002 | PostgreSQL; module registry | T, D |
+| TM-UR-001 | Release pipeline; node agent | T, E |
+| TM-UR-002 | Release pipeline | S, T, E |
+| TM-UR-003 | Plane↔node channel | D |
+| TM-LE-001 | Audit logging; PostgreSQL | T, R |
+| TM-LE-002 | Audit logging | I |
+| TM-LE-003 | Audit logging | R |
 
 ---
 
@@ -192,7 +239,7 @@ Threats are grouped by category. Every record includes all twelve required field
 - **Preventive control:** Planned: Rust node agent independently re-validates signature and policy before isolation start; Python cannot bypass Rust enforcement; deny by default; fail closed
 - **Detective control:** Planned: Audit events for policy decision, verify result, and run lifecycle with correlation IDs; mismatch alarms when plane “allow” meets node deny
 - **Recovery control:** Planned: Quarantine affected modules/nodes; revoke sessions; re-deploy known-good plane; terminalize suspicious runs
-- **Residual risk:** If the node agent binary itself is replaced (see TM-NA-003), this control fails; host-root attackers bypass software gates (**Assumption:** host admins are honest for MVP)
+- **Residual risk:** If the node agent binary itself is replaced (see TM-NA-001, TM-UR-002), this control fails; host-root attackers bypass software gates (**Assumption:** host admins are honest for MVP)
 - **Verification method:** Planned test: inject forged plane allow for unsigned/unauthorized module; assert node refuses and OCI workload never starts; assert audit records deny
 
 #### TM-CP-002 — Admin UI / API authentication bypass
@@ -254,7 +301,7 @@ Threats are grouped by category. Every record includes all twelve required field
 - **Likelihood:** Low (requires node-level write) / High if builds omit gate
 - **Risk rating:** Critical
 - **Preventive control:** Planned: Verification gate hard-fail in Rust before any OCI start; no feature flag to skip in production builds; signed agent artifacts; deny by default
-- **Detective control:** Planned: Node boot attestation-of-config logging (software-only; **not** hardware attestation); missing verify-audit events alert; binary hash inventory
+- **Detective control:** Planned: Startup log of the effective security configuration (self-reported by the agent; not attestation); missing verify-audit events alert; binary hash inventory
 - **Recovery control:** Planned: Cordone node; redeploy signed agent; invalidate runs from that node
 - **Residual risk:** Host root can always replace binaries (**Assumption:** honest host admins)
 - **Verification method:** Planned test: attempt execution with missing/invalid signature; assert refuse before OCI invoke; unit test that production build paths have no skip switch
@@ -303,6 +350,21 @@ Threats are grouped by category. Every record includes all twelve required field
 - **Recovery control:** Planned: Kill workload; cordon node; incident review
 - **Residual risk:** OCI runtime bugs (**Assumption:** pinned proven runtime)
 - **Verification method:** Planned test: request privileged/host-pid/host-net profile; assert deny and no runtime start
+
+#### TM-NA-005 — Interrupted run replayed or resumed without re-authorization
+
+- **Threat identifier:** TM-NA-005
+- **Affected asset:** A-04 Policy; A-08 Isolation boundary; A-13 Recovery procedures
+- **Attacker capability:** Attacker who can trigger or time a control-plane or agent restart, or replay a previously valid run request
+- **Attack precondition:** Recovery logic resumes runs from stored state, or accepts an old run identifier, without repeating the execution gates
+- **Impact:** Execution under a revoked policy or key; duplicate side effects from a double-run
+- **Likelihood:** Medium
+- **Risk rating:** High
+- **Preventive control:** Planned: Interrupted runs move to a terminal failed state and are never auto-resumed; any retry is a new run that passes full Rust signature and policy validation; the node rejects reused run identifiers
+- **Detective control:** Planned: Audit every recovery transition; alert on reused run identifiers and on runs left non-terminal after restart
+- **Recovery control:** Planned: Terminate the replayed workload; mark the run failed; operator reviews side effects before retry
+- **Residual risk:** External side effects completed before the interruption cannot be undone by the platform
+- **Verification method:** Planned test: kill the agent mid-run, revoke the policy, restart; assert the run is terminal, does not resume, and a replayed identifier is refused before OCI start
 
 ---
 
@@ -417,6 +479,21 @@ Threats are grouped by category. Every record includes all twelve required field
 - **Residual risk:** Human role design errors
 - **Verification method:** Planned test: service identity cannot perform out-of-scope admin actions
 
+#### TM-ID-004 — Recovery or re-enrollment abused to admit a rogue node
+
+- **Threat identifier:** TM-ID-004
+- **Affected asset:** A-02 Node credentials; A-10 Channel; A-13 Recovery procedures
+- **Attacker capability:** Attacker who obtains an enrollment token, or persuades an operator to re-enroll a node under an existing identity
+- **Attack precondition:** Enrollment tokens are long-lived or reusable, or re-enrollment leaves the previous node identity valid
+- **Impact:** Rogue node receives module references and run requests, reports false status, and impersonates a legitimate node
+- **Likelihood:** Medium
+- **Risk rating:** High
+- **Preventive control:** Planned: Single-use, short-lived enrollment tokens bound to an expected node; explicit operator approval; re-enrollment revokes the previous identity first; token values never stored in database records
+- **Detective control:** Planned: Audit every enrollment attempt; alert on token reuse and on two live claims to one node identity
+- **Recovery control:** Planned: Revoke the rogue identity; cordon the node; invalidate its runs; re-enroll the legitimate node
+- **Residual risk:** An operator deceived into approving the wrong host (**Assumption:** operators verify host identity out of band)
+- **Verification method:** Planned test: reused, expired, and wrong-node tokens are refused; the old identity is denied after re-enrollment
+
 ---
 
 ### 7.5 Network threats
@@ -529,7 +606,7 @@ Threats are grouped by category. Every record includes all twelve required field
 - **Likelihood:** Low–Medium
 - **Risk rating:** High
 - **Preventive control:** Planned: Least-privilege admin roles; change dual-control for high-risk policy (**Assumption:** dual-control may be post-MVP); signed policy artifacts validated on node
-- **Detective control:** Planned: Immutable-intent audit of policy diffs (durable DB audit—**not** claimed WORM); SIEM export
+- **Detective control:** Planned: Audit of policy diffs (durable DB audit—**not** claimed WORM); SIEM export
 - **Recovery control:** Planned: Revert policy; revoke modules; session kill; HR/ops process
 - **Residual risk:** Collusion among multiple admins; audit DB tampering (TM-LE-001)
 - **Verification method:** Planned test: policy change emits audit with actor; node still enforces signature independently
@@ -544,7 +621,7 @@ Threats are grouped by category. Every record includes all twelve required field
 - **Likelihood:** Medium if bypasses exist
 - **Risk rating:** Critical
 - **Preventive control:** Planned: No production bypass for signature/policy gates; any emergency procedure requires documented dual control and audit; fail closed
-- **Detective control:** Planned: Config attestation logs; alert on non-default security config
+- **Detective control:** Planned: Security-configuration change logs; alert on non-default security config
 - **Recovery control:** Planned: Restore secure config from signed baseline; invalidate runs
 - **Residual risk:** Host-level binary patching outside platform controls
 - **Verification method:** Planned test: assert no env/config flag skips verify in production builds; attempted break-glass without authorization fails

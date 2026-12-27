@@ -59,6 +59,8 @@ Translate the threat model and standing engineering contract into testable secur
 | SR-NA-006 | Enforce admission/concurrency caps | TM-DS-002 | Planned |
 | SR-NA-007 | Enforce artifact size limits before expensive verify | TM-DS-003 | Planned |
 | SR-NA-008 | Production builds must not include a skip-verify or skip-policy switch | TM-IN-002 | Planned |
+| SR-NA-009 | Evaluate current policy and key revocation state at execution time; a stale or ambiguous plane decision refuses start | TM-CP-004 | Planned |
+| SR-NA-010 | Interrupted runs become terminal and are never auto-resumed; retries are new runs through all gates; reused run identifiers are refused | TM-NA-005 | Planned |
 
 ---
 
@@ -71,6 +73,7 @@ Translate the threat model and standing engineering contract into testable secur
 | SR-MS-003 | Signing private keys never appear in repo, manifests, logs, fixtures, or database records | TM-MS-003, TM-LE-002 | Planned |
 | SR-MS-004 | Revoked keys/signatures cannot authorize new runs | TM-MS-003 | Planned |
 | SR-MS-005 | Module registry stores metadata and content-addressed references—not publisher private keys | TM-MS-003 | Planned |
+| SR-MS-006 | Policy can require declared dependency digests or an SBOM and deny modules without them; a valid signature is never treated as proof of benign content | TM-MS-004 | Planned |
 
 ---
 
@@ -82,6 +85,7 @@ Translate the threat model and standing engineering contract into testable secur
 | SR-ID-002 | Node channel credentials are mutual for remote transport; stored outside DB value columns | TM-ID-001, TM-NW-001 | Planned |
 | SR-ID-003 | Sessions are integrity-protected; logout/revocation is effective | TM-ID-002 | Planned |
 | SR-ID-004 | Secret material only via external secret mechanisms; DB may store references/handles only | SR-GEN-010 | Planned |
+| SR-ID-005 | Enrollment tokens are single-use, short-lived, and node-bound; re-enrollment revokes the previous node identity | TM-ID-004 | Planned |
 
 **Assumption:** Concrete IdP/MFA/secret-store products are chosen in a later ADR; they must satisfy these properties.
 
