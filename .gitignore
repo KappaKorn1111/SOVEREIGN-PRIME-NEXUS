@@ -1,0 +1,10 @@
+# Python bytecode from local / CI test runs
+__pycache__/
+*.py[cod]
+*.pyo
+.Python
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
