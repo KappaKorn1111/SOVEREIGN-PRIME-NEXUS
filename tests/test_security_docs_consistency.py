@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 import unittest
 from pathlib import Path
+from typing import ClassVar
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -55,9 +56,7 @@ REQUIRED_THREAT_CATEGORIES = (
 )
 
 # Headings that introduce threat records: #### TM-XX-NNN —
-THREAT_HEADING_RE = re.compile(
-    r"(?m)^####\s+(TM-[A-Z]+-\d+)\s+[—\-]\s+.+$"
-)
+THREAT_HEADING_RE = re.compile(r"(?m)^####\s+(TM-[A-Z]+-\d+)\s+[—\-]\s+.+$")
 
 FIELD_LINE_RE = re.compile(
     r"(?m)^-\s+\*\*(?P<field>"
@@ -116,8 +115,10 @@ def _parse_threats(threat_model_text: str) -> dict[str, dict[str, str]]:
     for index, match in enumerate(headings):
         threat_id = match.group(1)
         start = match.end()
-        end = headings[index + 1].start() if index + 1 < len(headings) else len(
-            threat_model_text
+        end = (
+            headings[index + 1].start()
+            if index + 1 < len(headings)
+            else len(threat_model_text)
         )
         # Stop at the next major section if it appears before the next threat
         # (e.g. "## 8." matrix) — headings already bound the window.
@@ -140,6 +141,9 @@ class SecurityDocsExistenceTests(unittest.TestCase):
 
 
 class ThreatModelStructureTests(unittest.TestCase):
+    text: ClassVar[str]
+    threats: ClassVar[dict[str, dict[str, str]]]
+
     @classmethod
     def setUpClass(cls) -> None:
         cls.text = _read(THREAT_MODEL)
@@ -194,7 +198,9 @@ class ThreatModelStructureTests(unittest.TestCase):
         )
         for threat_id, fields in sorted(self.threats.items()):
             with self.subTest(threat=threat_id):
-                missing = [name for name in REQUIRED_THREAT_FIELDS if name not in fields]
+                missing = [
+                    name for name in REQUIRED_THREAT_FIELDS if name not in fields
+                ]
                 self.assertEqual(
                     missing,
                     [],
@@ -273,7 +279,9 @@ class ThreatModelStructureTests(unittest.TestCase):
     def test_unverified_assumptions_marked(self) -> None:
         # Dedicated assumptions section plus inline Assumption markers
         self.assertRegex(self.text, r"(?im)^## .*\bAssumptions\b")
-        assumption_markers = re.findall(r"(?i)\*\*Assumption:\*\*|\bAssumption:", self.text)
+        assumption_markers = re.findall(
+            r"(?i)\*\*Assumption:\*\*|\bAssumption:", self.text
+        )
         self.assertGreaterEqual(
             len(assumption_markers),
             5,
@@ -303,14 +311,21 @@ class ThreatModelStructureTests(unittest.TestCase):
 
 
 class SecurityContractAssertionTests(unittest.TestCase):
+    threat_model: ClassVar[str]
+    requirements: ClassVar[str]
+    boundaries: ClassVar[str]
+    adr: ClassVar[str]
+    all_text: ClassVar[str]
+    runtime_present: ClassVar[bool]
+
     @classmethod
     def setUpClass(cls) -> None:
         cls.threat_model = _read(THREAT_MODEL)
         cls.requirements = _read(SECURITY_REQUIREMENTS)
         cls.boundaries = _read(TRUST_BOUNDARIES)
         cls.adr = _read(ADR_0002)
-        cls.all_text = "\n".join(
-            [cls.threat_model, cls.requirements, cls.boundaries, cls.adr]
+        cls.all_text = (
+            f"{cls.threat_model}\n{cls.requirements}\n{cls.boundaries}\n{cls.adr}"
         )
         cls.runtime_present = _runtime_trees_present()
 
@@ -344,7 +359,9 @@ class SecurityContractAssertionTests(unittest.TestCase):
                 )
 
     def test_uds_same_host_only_and_remote_mtls_grpc(self) -> None:
-        self.assertRegex(self.all_text, r"(?i)mutually authenticated.*gRPC|gRPC.*mutual")
+        self.assertRegex(
+            self.all_text, r"(?i)mutually authenticated.*gRPC|gRPC.*mutual"
+        )
         self.assertRegex(
             self.all_text,
             r"(?i)Unix-domain sockets?.*same-host|same-host.*Unix-domain",
@@ -412,6 +429,73 @@ class SecurityContractAssertionTests(unittest.TestCase):
                     self.all_text,
                     re.compile(re.escape(phrase), re.IGNORECASE),
                 )
+
+
+class ThreatTraceabilityTests(unittest.TestCase):
+    text: ClassVar[str]
+    threats: ClassVar[dict[str, dict[str, str]]]
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.text = _read(THREAT_MODEL)
+        cls.threats = _parse_threats(cls.text)
+
+    def _section(self, start: str, end: str) -> str:
+        self.assertEqual(self.text.count(start), 1, f"Expected one {start!r}")
+        return self.text.split(start)[1].split(end)[0]
+
+    def test_threat_ids_are_unique(self) -> None:
+        ids = THREAT_HEADING_RE.findall(self.text)
+        self.assertEqual(len(ids), len(set(ids)))
+
+    def test_every_threat_has_one_stride_classification(self) -> None:
+        section = self._section("### 6.1 STRIDE", "## 7. Threat catalog")
+        rows = re.findall(
+            r"(?m)^\| (TM-[A-Z]+-\d+) \| [^|]+ \| ([STRIDE](?:, [STRIDE])*) \|$",
+            section,
+        )
+        self.assertEqual(sorted(row[0] for row in rows), sorted(self.threats))
+        used = {letter for row in rows for letter in row[1].split(", ")}
+        self.assertEqual(used, set("STRIDE"))
+
+    def test_critical_matrix_matches_critical_threats(self) -> None:
+        section = self._section("## 8. Critical threat", "## 9. ")
+        rows = re.findall(
+            r"(?m)^\| (TM-[A-Z]+-\d+) \| [^|\s][^|]* \| [^|\s][^|]* \|$", section
+        )
+        critical = [
+            tid
+            for tid, fields in self.threats.items()
+            if fields["Risk rating"] == "Critical"
+        ]
+        self.assertEqual(sorted(rows), sorted(critical))
+
+    def test_all_threat_references_resolve(self) -> None:
+        for path in REQUIRED_SECURITY_DOCS:
+            with self.subTest(doc=path.name):
+                references = set(re.findall(r"TM-[A-Z]+-\d+", _read(path)))
+                self.assertEqual(references - set(self.threats), set())
+
+    def test_every_threat_traces_to_a_requirement(self) -> None:
+        rows = re.findall(r"(?m)^\| SR-[A-Z]+-\d+ \|.*$", _read(SECURITY_REQUIREMENTS))
+        traced = set(re.findall(r"TM-[A-Z]+-\d+", "\n".join(rows)))
+        self.assertEqual(set(self.threats) - traced, set())
+
+    def test_trust_boundary_catalogs_match(self) -> None:
+        summary = set(re.findall(r"(?m)^\| (TB-\d+) \|", self.text))
+        catalog = set(re.findall(r"(?m)^### (TB-\d+) ", _read(TRUST_BOUNDARIES)))
+        self.assertEqual(summary, catalog)
+
+    def test_escape_and_recovery_abuse_cases_link_their_threats(self) -> None:
+        for abuse_id, threat_ids in (
+            ("AC-03", ("TM-IB-001",)),
+            ("AC-09", ("TM-ID-004", "TM-NA-005")),
+        ):
+            with self.subTest(abuse_case=abuse_id):
+                row = re.search(rf"(?m)^\| {abuse_id} \|.*$", self.text)
+                assert row is not None
+                for threat_id in threat_ids:
+                    self.assertIn(threat_id, row.group(0))
 
 
 class SecurityDocsInventoryHonestyTests(unittest.TestCase):
